@@ -57,20 +57,23 @@ spec:
               readOnly: true
         - name: autotuner
           image: replaced-by-kustomize
-          command: ["/bin/bash", "/mnt/scripts/auto-tuner.sh"]
+          #workingDir: /vllm-workspace
+          command: ["/bin/bash", "-c"]
           env:
-            - name: HF_TOKEN_PATH
-              value: /var/run/secrets/huggingface.co/token
+            # - name: HF_TOKEN_PATH
+            #   value: /var/run/secrets/huggingface.co/token
             - name: VLLM_CACHE_ROOT
               value: /gcs
-            - name: HF_HOME
+            - name: DOWNLOAD_DIR
               value: /gcs
+            # - name: HF_HOME
+            #   value: /gcs
             - name: HF_HUB_OFFLINE
               value: "1"
-            - name: MODEL_ID
+            - name: MODEL
               valueFrom:
                 configMapKeyRef:
-                  key: MODEL_ID
+                  key: MODEL_LOCATION
                   name: runtime
             - name: TRANSFORMERS_OFFLINE
               value: "1"
@@ -79,66 +82,119 @@ spec:
                 configMapKeyRef:
                   key: VLLM_AUTO_TUNING_RESULTS_BUCKET
                   name: vllm
+            - name: GPU_MEMORY_UTILIZATION
+              valueFrom:
+                configMapKeyRef:
+                  key: GPU_MEMORY_UTILIZATION
+                  name: runtime
+            - name: TP
+              value: "1"
+            - name: INPUT_LEN
+              valueFrom:
+                configMapKeyRef:
+                  key: INPUT_LEN
+                  name: runtime
+            - name: OUTPUT_LEN
+              valueFrom:
+                configMapKeyRef:
+                  key: OUTPUT_LEN
+                  name: runtime
+            - name: MAX_MODEL_LEN
+              valueFrom:
+                configMapKeyRef:
+                  key: MAX_MODEL_LEN
+                  name: runtime
+            - name: NUM_SEQS_LIST
+              valueFrom:
+                configMapKeyRef:
+                  key: NUM_SEQS_LIST
+                  name: runtime
+            - name: NUM_BATCHED_TOKENS_LIST
+              valueFrom:
+                configMapKeyRef:
+                  key: NUM_BATCHED_TOKENS_LIST
+                  name: runtime
+            - name: MIN_CACHE_HIT_PCT
+              valueFrom:
+                configMapKeyRef:
+                  key: MIN_CACHE_HIT_PCT
+                  name: runtime
+            - name: MAX_LATENCY_ALLOWED_MS
+              valueFrom:
+                configMapKeyRef:
+                  key: MAX_LATENCY_ALLOWED_MS
+                  name: runtime
+          # args:
+          #   - |
+          #     # 1. Run the benchmark
+          #     #cd /vllm-workspace
+          #     ls -lrt
+          #     cd benchmarks/auto_tune
+          #     ls -lrt
+          #     bash auto_tune.sh
+          #     LATEST_DIR=$(ls -td auto-benchmark/*/ | head -1)
+          #     # 2. Publish results to GCS
+          #     echo "Uploading results from $LATEST_DIR to GCS..."
+          #     gsutil cp -r "$LATEST_DIR" gs://$VLLM_AUTO_TUNING_RESULTS_BUCKET/$(date +%Y-%m-%d)/
+          args:
+          - |
+            # 1. Install missing system tools
+            apt-get update && apt-get install -y bc git curl
+
+            # 2. Clone the repo to a neutral location
+            mkdir -p /tmp/vllm-source
+            git clone --depth 1 https://github.com/vllm-project/vllm.git /tmp/vllm-source
+
+            # 3. CRITICAL STEP: Move only the benchmarks to your working directory
+            # and DELETE the source folder that causes the circular import.
+            mkdir -p /vllm-workspace/benchmarks
+            cp -r /tmp/vllm-source/benchmarks/auto_tune /vllm-workspace/benchmarks/
+            rm -rf /tmp/vllm-source  # Get rid of the conflicting source code
+
+            # 4. Fix permissions and create the empty vllm folder the script expects
+            chmod +x /vllm-workspace/benchmarks/auto_tune/auto_tune.sh
+            mkdir -p /vllm-workspace/vllm  # Script needs this to exist, but keep it empty
+
+            # 5. Set paths
+            export BASE="/vllm-workspace"
+            export SCRIPT_DIR="/vllm-workspace/benchmarks/auto_tune"
+
+            # 6. Run the tuner
+            cd /vllm-workspace
+            bash benchmarks/auto_tune/auto_tune.sh
+
+            # 7. Results handling
+            LATEST_DIR=$(ls -td auto-benchmark/*/ | head -1)
+            if [ -n "$LATEST_DIR" ]; then
+              cp -r "$LATEST_DIR" /output
+            fi
+
+            echo "Tuning complete."
+            sleep infinity
           volumeMounts:
-            - name: script-volume
-              mountPath: /mnt/scripts
-            - name: shared-data
-              mountPath: /shared
-            - name: config-volume
-              mountPath: /mnt/config
-            - mountPath: /var/run/secrets/huggingface.co
-              name: huggingface-token
+            # - name: config-volume
+            #   mountPath: /mnt/config
+            #- mountPath: /var/run/secrets/huggingface.co
+            #  name: huggingface-token
             - mountPath: /gcs
               name: huggingface-hub-model-bucket
+            - mountPath: /output
+              name: vllm-auto-tuner-results
             - name: dshm
               mountPath: /dev/shm
-        - name: dashboard
-          image: python:3.10-slim
-          command: ["/bin/bash", "-c"]
-          args:
-            - |
-              pip install optuna-dashboard
-              until [ -f /shared/db/tuning.db ]; do sleep 2; done
-              optuna-dashboard sqlite:////shared/db/tuning.db --host 0.0.0.0 --port 8080
-              DASHBOARD_PID=$!
-              echo "Dashboard started (PID: $DASHBOARD_PID). Waiting for completion signal..."
-              until [ -f /shared/db/tuning_complete.signal ]; do
-                sleep 5
-              done
-              echo "Completion signal detected. Shutting down dashboard."
-              kill $DASHBOARD_PID
-              exit 0
-          ports:
-            - containerPort: 8080
-          readinessProbe:
-            failureThreshold: 6000
-            httpGet:
-              path: /dashboard
-              port: 8080
-              scheme: HTTP
-            initialDelaySeconds: 60
-            periodSeconds: 10
-            successThreshold: 1
-            timeoutSeconds: 1
-          resources: {}
-          volumeMounts:
-            - name: shared-data
-              mountPath: /shared
+            #- name: results
+            #  mountPath: /output
       volumes:
-        - name: script-volume
-          configMap:
-            name: autotuner-script
-            defaultMode: 0755
         - name: dshm
           emptyDir:
             medium: Memory
             sizeLimit: "16Gi"
-        - name: shared-data
+        # - name: config-volume
+        #   configMap:
+        #     defaultMode: 0744
+        #     name: vllm-auto-tuning
+        - name: results
           emptyDir: {}
-        - name: config-volume
-          configMap:
-            defaultMode: 0744
-            name: vllm-auto-tuning
         - csi:
             driver: secrets-store-gke.csi.k8s.io
             readOnly: true
@@ -148,10 +204,17 @@ spec:
         - csi:
             driver: gcsfuse.csi.storage.gke.io
             volumeAttributes:
-              bucketName: accelerated-platforms-dev-inf-sg4-hf-hub-models
+              bucketName: cloud-storage-bucket-name
               mountOptions: metadata-cache:ttl-secs:-1,metadata-cache:stat-cache-max-size-mb:-1,metadata-cache:type-cache-max-size-mb:-1,metadata-cache:negative-ttl-secs:0,file-cache:max-size-mb:-1,file-cache:cache-file-for-range-read:true,file-cache:enable-parallel-downloads:true,implicit-dirs,file-system:kernel-list-cache-ttl-secs:-1,only-dir:replaced-by-kustomize,uid=2000,gid=2000
               skipCSIBucketAccessCheck: "true"
           name: huggingface-hub-model-bucket
+        - csi:
+            driver: gcsfuse.csi.storage.gke.io
+            volumeAttributes:
+              bucketName: cloud-storage-bucket-name
+              mountOptions: implicit-dirs,uid=2000,gid=2000
+              skipCSIBucketAccessCheck: "true"
+          name: vllm-auto-tuner-results
         - emptyDir:
             medium: Memory
           name: gke-gcsfuse-cache

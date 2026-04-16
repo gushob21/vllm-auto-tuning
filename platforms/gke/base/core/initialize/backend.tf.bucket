@@ -14,7 +14,7 @@
 
 terraform {
   backend "gcs" {
-    bucket = ""
+    bucket = "auto-tune-491815-inf-dev-terraform"
     prefix = "terraform/core/initialize"
   }
 }

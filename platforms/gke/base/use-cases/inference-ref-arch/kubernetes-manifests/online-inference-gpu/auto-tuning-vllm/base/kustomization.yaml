@@ -20,14 +20,6 @@ configMapGenerator:
       - vllm.env
     name: vllm
     namespace: replaced-by-kustomize
-  - files:
-      - auto-tuner.sh
-    name: autotuner-script
-    namespace: replaced-by-kustomize
-  - files:
-      - study.yaml
-    name: vllm-auto-tuning
-    namespace: replaced-by-kustomize
 resources:
   - ../../base-auto-tune-job
   - job.yaml

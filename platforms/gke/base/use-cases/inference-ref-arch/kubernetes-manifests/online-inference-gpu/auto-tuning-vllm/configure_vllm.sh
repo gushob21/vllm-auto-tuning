@@ -27,4 +27,3 @@ source "${MY_PATH}/../../../terraform/_shared_config/scripts/set_environment_var
 "${MY_PATH}/../configure_auto_tune_job.sh"
 
 envsubst <"${MY_PATH}/base/templates/vllm.tpl.env" | sponge "${MY_PATH}/base/vllm.env"
-envsubst <"${MY_PATH}/base/templates/study.yaml.tpl" | sponge "${MY_PATH}/base/study.yaml"

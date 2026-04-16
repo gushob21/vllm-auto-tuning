@@ -1,0 +1,22 @@
+apiVersion: v1
+clusters:
+- cluster:
+    server: https://gke-8c25a7fc27f14d2fa3c7ed3582f1fdf8b09f-1057787511126.us-central1.gke.goog
+  name: gke_auto-tune-491815_us-central1_inf-dev
+contexts:
+- context:
+    cluster: gke_auto-tune-491815_us-central1_inf-dev
+    user: gke_auto-tune-491815_us-central1_inf-dev
+  name: gke_auto-tune-491815_us-central1_inf-dev
+current-context: gke_auto-tune-491815_us-central1_inf-dev
+kind: Config
+preferences: {}
+users:
+- name: gke_auto-tune-491815_us-central1_inf-dev
+  user:
+    exec:
+      apiVersion: client.authentication.k8s.io/v1beta1
+      command: gke-gcloud-auth-plugin
+      installHint: Install gke-gcloud-auth-plugin for use with kubectl by following
+        https://cloud.google.com/kubernetes-engine/docs/how-to/cluster-access-for-kubectl#install_plugin
+      provideClusterInfo: true

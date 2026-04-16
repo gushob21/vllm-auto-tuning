@@ -47,6 +47,18 @@ replacements:
         select:
           kind: Job
   - source:
+      fieldPath: data.VLLM_AUTO_TUNING_RESULTS_BUCKET
+      kind: ConfigMap
+      name: vllm
+    targets:
+      - fieldPaths:
+          - spec.template.spec.volumes.[name=vllm-auto-tuner-results].csi.volumeAttributes.bucketName
+        options:
+          delimiter: .
+          index: 0
+        select:
+          kind: Job
+  - source:
       fieldPath: data.INFERENCE_KUBERNETES_NAMESPACE
       kind: ConfigMap
       name: job
